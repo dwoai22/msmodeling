@@ -1510,6 +1510,12 @@ def kv_cache_excluded_layer_indices(model) -> set[int]:
     by P1.8). Without this exclusion, KDA layers' KV cache is counted in the
     memory budget, inflating it by ~74% (69/93 layers are false positives).
     """
+    # Cross-layer KV sharing (vLLM ``kv_source_layers``, e.g. Mistral Large 4):
+    # a layer whose source is another layer reads that layer's cache.
+    kv_sources = getattr(getattr(model, "text_config", None), "kv_source_layers", None)
+    if isinstance(kv_sources, list):
+        return {idx for idx, source in enumerate(kv_sources) if source != idx}
+
     model_type = getattr(
         getattr(getattr(model, "model_config", None), "hf_config", None),
         "model_type",

@@ -1152,13 +1152,20 @@ class DeepseekSparseAttentionIndexer(ModelWrapperBase):
         position_embeddings: tuple[torch.Tensor, torch.Tensor],
         indexer_cache: torch.Tensor,
         attention_meta: Optional[AttentionMetadataBase] = None,
+        query_scale: Optional[torch.Tensor] = None,
     ):
         return self._forward_expanded_indexer(
-            hidden_states, qa_normed, position_embeddings, indexer_cache, attention_meta
+            hidden_states, qa_normed, position_embeddings, indexer_cache, attention_meta, query_scale
         )
 
-    def _forward_expanded_indexer(self, hidden_states, qa_normed, position_embeddings, indexer_cache, attention_meta):
-        """Expose indexer preparation; the core owns scoring and top-k only."""
+    def _forward_expanded_indexer(
+        self, hidden_states, qa_normed, position_embeddings, indexer_cache, attention_meta, query_scale=None
+    ):
+        """Expose indexer preparation; the core owns scoring and top-k only.
+
+        ``query_scale`` broadcasts over the projected ``[tokens, heads, head_dim]``
+        query, e.g. Mistral Large 4's per-head scalable-softmax factor.
+        """
         cos, sin = position_embeddings
         hidden = hidden_states.reshape(-1, hidden_states.shape[-1])
         qa = qa_normed.reshape(-1, qa_normed.shape[-1])
@@ -1170,19 +1177,21 @@ class DeepseekSparseAttentionIndexer(ModelWrapperBase):
             self.k_norm_bias,
             self.k_norm_eps,
         ).to(hidden_states.dtype)
-        k_rope, k_nope = k.split([self.qk_rope_head_dim, self.head_dim - self.qk_rope_head_dim], dim=-1)
         if self.qk_rope_head_dim:
+            k_rope, k_nope = k.split([self.qk_rope_head_dim, self.head_dim - self.qk_rope_head_dim], dim=-1)
             k_rope = torch.ops.tensor_cast.apply_rope_single(k_rope, cos, sin, False, False)
-        k = torch.cat((k_rope, k_nope), dim=-1)
+            k = torch.cat((k_rope, k_nope), dim=-1)
         slots = attention_meta.slot_mapping if attention_meta is not None else None
         if slots is not None:
             torch.ops.tensor_cast.siso_reshape_and_cache(k, indexer_cache, slots.reshape(-1))
         weights = self.weights_proj(hidden)
         q = self.wq_b(qa).view(-1, self.num_heads, self.head_dim)
-        q_rope, q_nope = q.split([self.qk_rope_head_dim, self.head_dim - self.qk_rope_head_dim], dim=-1)
+        if query_scale is not None:
+            q = q * query_scale
         if self.qk_rope_head_dim:
+            q_rope, q_nope = q.split([self.qk_rope_head_dim, self.head_dim - self.qk_rope_head_dim], dim=-1)
             q_rope = torch.ops.tensor_cast.apply_rope_single(q_rope, cos, sin, False, False)
-        q = torch.cat((q_rope, q_nope), dim=-1)
+            q = torch.cat((q_rope, q_nope), dim=-1)
         topk = self.topk_limit
         if attention_meta is not None:
             active_len = getattr(attention_meta, "max_total_seq_len", None)

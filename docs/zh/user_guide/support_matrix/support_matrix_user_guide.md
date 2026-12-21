@@ -28,6 +28,7 @@
 | 文本模型 | ERNIE 系列 | ERNIE 4.5 MoE |
 | 文本模型 | Bailing / MiMo / MiniMax | Bailing MoE、MiMo V2 Flash、MiniMax M3、MiniMax M2.7、MiniMax M2.5、MiniMax M2 |
 | 文本模型 | Step 系列 | Step 5 Preview |
+| 文本模型 | Mistral 系列 | Mistral Large 4（仅文本路径，未建模视觉编码器） |
 | 视觉-语言模型 | VL 模型 | DeepSeek-V4.1-Flash、Step 5 Preview、Qwen3-VL、Qwen3-VL MoE、GLM-4V、GLM-4V MoE、InternVL |
 | 视觉-语言模型 | Bailing VL | Ling-3.0-flash-VL（Bailing MoE V3 VL：结构级仿真——单图/多图输入、M-RoPE 契约、视觉塔 27 层 ViT + 无 MLP Merger + 根级 Projector；数值级 M-RoPE 与实测对齐属后续精度阶段；**PP>1 支持纯语言路径仿真**；单图和多图的视觉编码仿真使用 PP=1） |
 | 图像生成 / 编辑模型 | Diffusers DiT 图像模型 | FLUX.1-dev、Qwen-Image-Edit |
