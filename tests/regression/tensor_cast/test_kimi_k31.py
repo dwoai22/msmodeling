@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import pytest
 import torch
+from torch.utils._python_dispatch import TorchDispatchMode
 
 from tensor_cast.layers.mla import DeepseekSparseAttentionIndexer
 from tensor_cast.transformers.builtin_model.kimi_k31 import (
@@ -48,6 +49,16 @@ def config():
             "index_skip_topk_offset": 1,
         },
     )
+
+
+class Record(TorchDispatchMode):
+    def __init__(self):
+        super().__init__()
+        self.funcs = set()
+
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        self.funcs.add(func)
+        return func(*args, **(kwargs or {}))
 
 
 def test_config_normalization_and_partition():
@@ -81,15 +92,18 @@ def test_no_rope_indexer_shapes_and_topk_cap(context, selected, cache_dtype):
             seq_lens=None,
             query_lens=None,
         )
-        result = indexer(
-            torch.empty(1, 1, 32, dtype=torch.bfloat16),
-            torch.empty(1, 16, dtype=torch.bfloat16),
-            (torch.empty(1, 64), torch.empty(1, 64)),
-            torch.empty(64, 16, 128, dtype=cache_dtype),
-            meta,
-        )
+        with Record() as ops:
+            result = indexer(
+                torch.empty(1, 1, 32, dtype=torch.bfloat16),
+                torch.empty(1, 16, dtype=torch.bfloat16),
+                (torch.empty(1, 64), torch.empty(1, 64)),
+                torch.empty(64, 16, 128, dtype=cache_dtype),
+                meta,
+            )
     assert result.shape == (1, 1, selected)
     assert result.dtype == torch.int64
+    # Without RoPE, q and k reach the cache and the scorer as-is: no split/cat copies.
+    assert not {torch.ops.aten.split_with_sizes.default, torch.ops.aten.cat.default} & ops.funcs
 
 
 @pytest.mark.parametrize(
